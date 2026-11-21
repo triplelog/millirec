@@ -15,7 +15,7 @@ export interface CreateOptions extends Partial<CnnConfig> {
 }
 
 /** `accurate`, `fast` and `small` read capital letters A–Z; `digits` reads 0–9 and `lowercase` a–z. */
-export declare const OPTIONS: readonly ['accurate', 'fast', 'small', 'digits', 'lowercase']
+export declare const OPTIONS: readonly ['accurate', 'fast', 'small', 'digits', 'digits-fast', 'digits-small', 'lowercase', 'lowercase-fast', 'lowercase-small', 'all', 'all-fast', 'all-small']
 export type OptionName = (typeof OPTIONS)[number]
 export declare function loadOption(name: OptionName, opts?: { assetBase?: string }): Promise<CnnConfig>
 

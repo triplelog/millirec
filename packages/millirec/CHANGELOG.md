@@ -2,6 +2,11 @@
 
 ## 0.1.3
 
+- **char-cnn: nine new options.** Digits and lowercase letters now come as `accurate` (the existing
+  `digits`, `lowercase`), `-fast` and `-small`, like the capitals; and `all`, `all-fast`, `all-small`
+  read digits, capitals and lowercase letters in one recognizer (62 classes). On strangers' EMNIST
+  drawings: digits 99.6 / 99.4 / 99.1%, lowercase 93.7 / 91.3 / 89.7%, all 76.3 / 72.6 / 70.0%
+  (90.6 / 87.3 / 85.0% ignoring case — letters drawn alike in both cases make case a guess).
 - **overlap: input the OS cancels or loses no longer misbehaves.** A touch the OS takes back before
   it moves (a palm, a scroll gesture) used to become a dot and add a letter; it is dropped. A pointer
   whose `pointerup` never arrived used to lock the box against touch and mouse until a pen came; the

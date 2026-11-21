@@ -4,8 +4,9 @@
 import { assetBaseOf, fetchAsset } from '../../../library/src/assetbase.js'
 import { HERE, nodeFileUrl } from './here.js'
 
-// accurate, fast, small read capital letters A–Z; digits and lowercase read what they say
-export const OPTIONS = ['accurate', 'fast', 'small', 'digits', 'lowercase']
+// accurate, fast, small read capital letters A–Z; digits, lowercase and all (digits + capitals + lowercase)
+// read what they say, each also as -fast and -small
+export const OPTIONS = ['accurate', 'fast', 'small', 'digits', 'digits-fast', 'digits-small', 'lowercase', 'lowercase-fast', 'lowercase-small', 'all', 'all-fast', 'all-small']
 
 /** Fetch a shipped option's config ({ classes, stages, kernel? }). */
 export async function loadOption(name, { assetBase = HERE } = {}) {

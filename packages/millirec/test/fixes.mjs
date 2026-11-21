@@ -101,6 +101,19 @@ try {
     out.cnnL = (await cnn.recognize([line(20, 10, 20, 110), line(20, 110, 90, 110)]) || [])[0]?.char
     try { await cnn.embedding([]); out.embedEmpty = 'returned' } catch (e) { out.embedEmpty = e.name + ': ' + e.message }
     cnn.destroy()
+
+    // every shipped option, by name: loads from dist/ and reads a drawn character of its alphabet
+    const { OPTIONS } = await import('/dist/char-cnn/index.js')
+    out.options = {}
+    const one = [line(50, 10, 52, 120)], ell = [line(20, 10, 20, 110), line(20, 110, 90, 110)]
+    for (const name of OPTIONS) {
+      try {
+        const r = await MillirecCharCnn.create({ option: name, assetBase: '/dist/char-cnn' })
+        const read = await r.recognize(name.startsWith('digits') ? one : ell)
+        out.options[name] = { classes: [...r.classes || []].length, top: read && read[0] && read[0].char }
+        r.destroy()
+      } catch (e) { out.options[name] = { error: String(e.message || e) } }
+    }
     return out
   })()`)
 
@@ -118,6 +131,9 @@ try {
   check('char-cnn: NaN points read as null (they used to read as a letter)', r.cnnNaN === null, JSON.stringify(r.cnnNaN))
   check('char-cnn: still reads an L', r.cnnL === 'L', r.cnnL)
   check('char-cnn: embedding([]) throws a TypeError', /^TypeError/.test(r.embedEmpty), r.embedEmpty)
+  const want = (n) => (n.startsWith('digits') ? ['1'] : n.startsWith('lowercase') ? ['l'] : n.startsWith('all') ? ['L', 'l', '1', 'I'] : ['L'])
+  for (const [name, o] of Object.entries(r.options)) check(`char-cnn option '${name}' loads and reads its alphabet`, !o.error && want(name).includes(o.top), JSON.stringify(o))
+  check('char-cnn: twelve options ship', Object.keys(r.options).length === 12, Object.keys(r.options).join(' '))
 } finally {
   await b.close()
   srv.close()

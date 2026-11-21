@@ -28,6 +28,7 @@
 import { parseModel, parseHead, embed, unit, logits, softmax, drawStrokes, inkPlane, expandToInt8 } from '../../server/public/wordgpu/cnnjs.mjs'
 import { normalizeInk } from '../../server/public/wordgpu/cnnprep.mjs'
 import { assetBaseOf, asStrokes, fetchAsset, notServed } from './assetbase.js'
+const finitePoints = (strokes) => strokes.every((st) => Array.isArray(st) && st.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)))
 
 function scriptBase() {
   const src = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || ''
@@ -127,7 +128,7 @@ export class MillirecCharCnnCore {
    */
   async recognize(strokes, { only = null } = {}) {
     strokes = asStrokes(strokes)
-    if (!strokes || !strokes.length) return null
+    if (!strokes || !strokes.length || !finitePoints(strokes)) return null   // NaN/Infinity: no reading (as char-lite)
     await this.ready
     if (this.destroyed || !this.stages.length) return null
     this._planeFor = null   // one draw + readback per call, shared by the stages
@@ -203,6 +204,8 @@ export class MillirecCharCnnCore {
   /** The last stage's (unit) embedding of drawn strokes — what the head reads. */
   async embedding(strokes) {
     strokes = asStrokes(strokes)
+    if (!strokes || !strokes.length) throw new TypeError('MillirecCharCnn: embedding() needs at least one stroke')
+    if (!finitePoints(strokes)) throw new TypeError('MillirecCharCnn: embedding() got a point that is not a finite number')
     await this.ready
     if (this.destroyed || !this.stages.length) throw new Error(DESTROYED)
     this._planeFor = null

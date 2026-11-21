@@ -38,9 +38,47 @@ export function setWorkerUrl(url: string | URL): void {
 // `workerUrl ?? new URL(...)` broke that detection — Turbopack emitted the
 // worker's .ts as a static MEDIA asset instead of compiling it, and every
 // photo import in the editor failed with a bare "worker error".
+//
+// FROM ANOTHER ORIGIN (a CDN — 0.1.1): a browser refuses `new Worker(url)` when
+// url is cross-origin (SecurityError, thrown at once). The worker is then
+// started through a same-origin stand-in, a blob module whose one line imports
+// the real worker (CDNs send CORS headers, so the import is allowed), and —
+// unless setWasmAssetBase was called — the WASM is loaded from the package's
+// own assets/ beside the worker, since the page's /wasm/ will not have it.
+// The second `new URL` below wraps its path in String() so no bundler mistakes
+// it for another worker or asset reference.
+const workerAssets = new WeakMap<Worker, string>();
+const standIns = new Map<string, string>();
+const pageOrigin = (): string | null => {
+  try { return (globalThis as { location?: Location }).location?.origin ?? null; } catch { return null; }
+};
+const crossOrigin = (url: string | URL): boolean => {
+  const o = pageOrigin();
+  if (!o || o === 'null') return false;
+  try { return new URL(String(url), (globalThis as { location?: Location }).location?.href).origin !== o; } catch { return false; }
+};
+const startStandIn = (url: string | URL): Worker => {
+  const href = new URL(String(url), (globalThis as { location?: Location }).location?.href).href;
+  let blob = standIns.get(href);
+  if (!blob) {   // one small blob per worker URL, kept for the page's life: the worker loads it asynchronously
+    blob = URL.createObjectURL(new Blob([`import ${JSON.stringify(href)};\n`], { type: 'text/javascript' }));
+    standIns.set(href, blob);
+  }
+  const w = new Worker(blob, { type: 'module' });
+  workerAssets.set(w, new URL('./assets/', href).href);
+  return w;
+};
+const isSecurityError = (e: unknown): boolean =>
+  !!e && typeof e === 'object' && ((e as { name?: string }).name === 'SecurityError' || /cannot be accessed from origin|cross-origin|same.origin/i.test(String((e as { message?: string }).message)));
+
 const makeWorker = (): Worker => {
-  if (workerUrl != null) return new Worker(workerUrl, { type: 'module' });
-  return new Worker(new URL('./passA/worker.ts', import.meta.url), { type: 'module' });
+  if (workerUrl != null) return crossOrigin(workerUrl) ? startStandIn(workerUrl) : new Worker(workerUrl, { type: 'module' });
+  try {
+    return new Worker(new URL('./passA/worker.ts', import.meta.url), { type: 'module' });
+  } catch (e) {
+    if (!isSecurityError(e)) throw e;
+    return startStandIn(new URL(String('./passA/worker.ts'), import.meta.url));
+  }
 };
 
 export interface PassAResult {
@@ -243,7 +281,7 @@ export class PassASession {
     this.worker.onmessage = (e: MessageEvent<StageMsg | DoneMsg | ErrMsg | QuadMsg>) => this.onMessage(e.data);
     // A copy, transferred: the caller keeps its pixels, the worker owns its own.
     const buf = rgba.slice().buffer;
-    this.worker.postMessage({ type: 'setImage', w, h, rgba: buf, assetBase }, [buf]);
+    this.worker.postMessage({ type: 'setImage', w, h, rgba: buf, assetBase: assetBase ?? workerAssets.get(this.worker) }, [buf]);
   }
 
   /** Auto-detect the page quad only (stages 1-2), for a live corner-adjustment

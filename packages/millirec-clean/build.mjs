@@ -51,8 +51,8 @@ for (const f of ['hw.mjs', 'hw.wasm']) fs.copyFileSync(path.join(SRC, 'assets', 
 // REPOINT THE WORKER URL AT THE BUILT WORKER. The driver starts its worker
 // with `new Worker(new URL('./passA/worker.ts', import.meta.url))` — right for
 // the source, a 404 in the build. Every bundler that understands that pattern
-// (Vite, webpack 5, Turbopack, esbuild) sees `./worker.mjs` beside the chunk
-// and ships it. Exactly one literal, asserted, so a reworded driver fails the
+// (Vite, webpack 5, Turbopack — not esbuild) sees `./worker.mjs` beside the chunk
+// and ships it. Two literals (the second is the cross-origin stand-in's), asserted, so a reworded driver fails the
 // build instead of shipping a worker that cannot start.
 {
   let hits = 0
@@ -65,7 +65,7 @@ for (const f of ['hw.mjs', 'hw.wasm']) fs.copyFileSync(path.join(SRC, 'assets', 
       fs.writeFileSync(p, src.replaceAll('"./passA/worker.ts"', '"./worker.mjs"').replaceAll("'./passA/worker.ts'", "'./worker.mjs'"))
     }
   }
-  if (hits !== 1) throw new Error(`expected exactly one './passA/worker.ts' to repoint, found ${hits} — has passADriver.ts changed how it starts the worker?`)
+  if (hits !== 2) throw new Error(`expected two './passA/worker.ts' to repoint (the worker, and its cross-origin stand-in), found ${hits} — has passADriver.ts changed how it starts the worker?`)
 }
 
 // Types, generated from the source.

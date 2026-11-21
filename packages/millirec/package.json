@@ -1,6 +1,6 @@
 {
   "name": "millirec",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Small, fast handwriting recognition in the browser: drawn characters, digits and symbols, trainable on your own strokes.",
   "license": "MIT",
   "author": "Robert Wilcox",
@@ -88,7 +88,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
-    "test": "node build.mjs && node test/verify.mjs",
+    "test": "node build.mjs && node test/verify.mjs && node test/fixes.mjs",
     "prepack": "node build.mjs"
   },
   "engines": {

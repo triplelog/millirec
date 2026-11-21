@@ -124,4 +124,4 @@ copy(path.join(HERE, 'types/overlap.d.ts'), path.join(OVERLAP, 'index.d.ts'))
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])
 const files = walk(DIST)
 const kb = files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1024
-console.log(`dist/: ${files.length} files, ${kb.toFixed(0)} KB — sets ${sets.join(', ')}; options ${options.join(', ')}`)
+console.error(`dist/: ${files.length} files, ${kb.toFixed(0)} KB — sets ${sets.join(', ')}; options ${options.join(', ')}`)

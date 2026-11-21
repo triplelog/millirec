@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.3
+
+- **overlap: input the OS cancels or loses no longer misbehaves.** A touch the OS takes back before
+  it moves (a palm, a scroll gesture) used to become a dot and add a letter; it is dropped. A pointer
+  whose `pointerup` never arrived used to lock the box against touch and mouse until a pen came; the
+  next pointer now finishes that stroke and draws (a palm beside a drawing pen is still ignored), and
+  a lost pointer capture ends the stroke.
+- **overlap: `assetBase` without its trailing slash works**, as the README says (`/x/overlap`
+  used to fetch `/x/overlaptraining.capitals.json`).
+- **overlap: a missing or unservable wasm names the file** (`…/millirec.wasm`) instead of
+  emscripten's bare "Aborted(both async and sync fetching of the wasm failed)".
+- **overlap: `scan()` no longer leaves an unhandled rejection** for a widget that cannot boot; the
+  widget still shows the error and emits `error`.
+- **char-lite: the result cache keys on stroke boundaries and full-precision coordinates.** The same
+  points split into two strokes (which resample differently) and 0–1 drawings that differ slightly
+  could share a key and return each other's reading.
+- **char-lite: `rawScores(undefined)` returns `null`** like `recognize(undefined)` (it threw).
+- **char-cnn: points that are not finite numbers read as `null`** (they returned a letter), and
+  `embedding()` of no strokes throws a `TypeError` (it returned a blank image's embedding).
+- Types: `millirec/char-cnn` re-exports `Point`, `Stroke`, `Strokes` and `Reading`.
+- README: which data each CNN option was trained on; overlap's wasm is 13 KB gzipped.
+- `npm pack --json` output is valid JSON (the build's summary goes to stderr).
+
 ## 0.1.2
 
 - **char-cnn reads digits and lowercase letters**: two new options, `create('digits')` (99.6% of

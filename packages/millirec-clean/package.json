@@ -1,6 +1,6 @@
 {
   "name": "millirec-clean",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Photographed-handwriting page cleanup in the browser: page detection and dewarp, rule removal, binarization, word segmentation, ink outlines. A small WASM page cleaner in a Web Worker plus the passes around it. Browser only.",
   "license": "MIT",
   "author": "Robert Wilcox",

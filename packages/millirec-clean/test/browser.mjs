@@ -30,6 +30,17 @@ const server = http.createServer((req, res) => {
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const BASE = `http://127.0.0.1:${server.address().port}`
+// A second ORIGIN serving the same dist/ with CORS headers, as jsDelivr and unpkg do: localhost is not
+// 127.0.0.1 to a browser, so a module imported from here is cross-origin to the page.
+const cdn = http.createServer((req, res) => {
+  const url = decodeURIComponent(req.url.split('?')[0])
+  const file = url.startsWith('/dist/') ? path.join(DIST, url.slice(6)) : null
+  if (!file || !file.startsWith(DIST) || !fs.existsSync(file)) { res.writeHead(404, { 'access-control-allow-origin': '*' }); return res.end('not found') }
+  res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'access-control-allow-origin': '*' })
+  fs.createReadStream(file).pipe(res)
+})
+await new Promise((r) => cdn.listen(0, 'localhost', r))
+const CDN = `http://localhost:${cdn.address().port}/dist/`
 
 let fails = 0
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`); if (!ok) fails++ }
@@ -75,6 +86,13 @@ try {
     out.missingAssets = await reject(() => M.cleanPage(s.data, s.width, s.height))
     M.setWasmAssetBase('/dist/assets/')
     out.recovers = (await M.cleanPage(s.data, s.width, s.height)).recs.length
+
+    // from another origin, with nothing configured: the stand-in worker and the package's own assets/
+    const C = await import(${JSON.stringify(CDN)} + 'index.mjs')
+    out.crossOrigin = await reject(async () => { const pg = await C.cleanPage(s.data, s.width, s.height); if (pg.recs.length !== out.recovers) throw new Error('recs ' + pg.recs.length) })
+    // and a cross-origin setWorkerUrl from the same-origin copy, with its WASM set explicitly
+    M.setWorkerUrl(${JSON.stringify(CDN)} + 'worker.mjs'); M.setWasmAssetBase(${JSON.stringify(CDN)} + 'assets/')
+    out.crossOriginWorkerUrl = await reject(async () => { const pg = await M.cleanPage(s.data, s.width, s.height); if (pg.recs.length !== out.recovers) throw new Error('recs ' + pg.recs.length) })
     return out
   })()`)
 
@@ -90,10 +108,12 @@ try {
   check('an SPA fallback in place of the WASM rejects quickly', !r.spaAssets.ok && r.spaAssets.msg !== 'TIMEOUT' && r.spaAssets.ms < 10000, JSON.stringify(r.spaAssets))
   check('missing WASM assets reject quickly', !r.missingAssets.ok && r.missingAssets.msg !== 'TIMEOUT' && r.missingAssets.ms < 10000, JSON.stringify(r.missingAssets))
   check('after those failures, the next cleanPage works', r.recovers === r.clean.recs)
+  check('imported from another origin (a CDN) with nothing configured, cleanPage works', r.crossOrigin.ok, JSON.stringify(r.crossOrigin))
+  check('a cross-origin setWorkerUrl works too', r.crossOriginWorkerUrl.ok, JSON.stringify(r.crossOriginWorkerUrl))
   console.log(`  cleanPage: ${r.clean.ms} ms on a ${r.clean.pageW}×${r.clean.pageH} page (first call, includes the worker and WASM start)`)
 } finally {
   await b.close()
-  server.close()
+  server.close(); cdn.close()
 }
 if (fails) { console.log(`\n${fails} browser check(s) FAILED`); process.exit(1) }
 console.log('\nall browser checks passed')

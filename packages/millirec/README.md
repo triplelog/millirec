@@ -18,7 +18,7 @@ straight from disk cannot start the worker) and draw a digit:
 <div id="pad" style="width: 240px; height: 240px; border: 1px solid #999"></div>
 <p id="out">draw a digit</p>
 <script type="module">
-  import { MillirecCharLite, loadSet } from 'https://cdn.jsdelivr.net/npm/millirec@0.1.2/dist/char-lite/index.js'
+  import { MillirecCharLite, loadSet } from 'https://cdn.jsdelivr.net/npm/millirec@0.1.3/dist/char-lite/index.js'
 
   const rec = await MillirecCharLite.create({ training: await loadSet('digits') })
   rec.attach(document.querySelector('#pad'))
@@ -42,7 +42,7 @@ Three pieces, pick by what you need to read:
 |---|---|---|---|
 | `millirec/char-lite` | anything you have samples for: digits, letters, punctuation, emoji, made-up symbols | 26 KB + the training set (digits 4 KB, all 27 KB) | **yes** — add samples, add whole new classes |
 | `millirec/char-cnn` | capital letters, lowercase letters or digits — and symbols of your own from a few drawings each (`teach`) | 15 KB (`small`) to 47 KB (`fast`); `accurate`, `digits`, `lowercase` about 41 KB each | `teach` new symbols with no training; `personalize` toward one writer; or train a model |
-| overlap (script tag) | whole words written letter over letter in one box | 34 KB (script 20 + wasm 14) + training (capitals 19 KB, all 42 KB) + the default word list (38 KB, skipped when you pass `words`) | — |
+| overlap (script tag) | whole words written letter over letter in one box | 33 KB (script 20 + wasm 13) + training (capitals 19 KB, all 42 KB) + the default word list (38 KB, skipped when you pass `words`) | — |
 
 ## Install
 
@@ -305,8 +305,8 @@ No build step and no modules — a complete page:
 <meta charset="utf-8">
 <div id="pad" style="width: 240px; height: 240px; border: 1px solid #999"></div>
 <p id="out">draw a digit</p>
-<script src="https://cdn.jsdelivr.net/npm/millirec@0.1.2/dist/char-lite/millirec-char-lite.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/millirec@0.1.2/dist/char-lite/sets/digits.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/millirec@0.1.3/dist/char-lite/millirec-char-lite.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/millirec@0.1.3/dist/char-lite/sets/digits.js"></script>
 <script>
   MillirecCharLite.create().then((rec) => {
     rec.attach(document.querySelector('#pad'))
@@ -328,7 +328,7 @@ script tags and for the ES modules (`…/dist/char-lite/index.js`, and jsDelivr'
 does not**: it serves a rewritten copy of the JavaScript without the worker and wasm files beside
 it, so `create()` reports that they are not served.
 
-**Pin the full version** (`@0.1.2`, not `@0.1`). The script, its worker and its wasm are separate
+**Pin the full version** (`@0.1.3`, not `@0.1`). The script, its worker and its wasm are separate
 files that must come from the same release, and a CDN resolves a version range file by file.
 
 ## Stable paths
@@ -343,8 +343,9 @@ in any release.
 
 - **char-lite training sets and the overlap templates**: one writer's own handwriting, drawn for
   this project.
-- **char-cnn models**: small CNNs trained on handwritten capitals from EMNIST (derived from NIST
-  Special Database 19).
+- **char-cnn models**: small CNNs trained on handwritten characters from EMNIST (derived from NIST
+  Special Database 19) — capitals for `accurate`, `fast` and `small`; digits and lowercase letters,
+  plus one writer's own drawings, for `digits` and `lowercase`.
 - **overlap's default word list** (`words.json`): the 10,000 commonest English words by millirec's
   own count over about 1.9 billion words of English, mostly news — names and offensive words
   removed. It leans toward news vocabulary; pass your own `words` for anything specific.

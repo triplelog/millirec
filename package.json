@@ -1,7 +1,7 @@
 {
   "name": "millirec-source",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "license": "MIT",
   "description": "Source of the millirec and millirec-clean npm packages (packages/millirec, packages/millirec-clean)",
   "scripts": {

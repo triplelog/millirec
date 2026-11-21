@@ -38,7 +38,9 @@ const SCRIPT_DIR = (() => {
 })()
 const G = typeof window !== 'undefined' ? window : globalThis
 const globalConf = () => G.MILLIREC_OVERLAP || {}
-const assetBaseOf = (opts) => opts.assetBase || globalConf().assetBase || (HOSTED ? BASE + '/overlap/' : SCRIPT_DIR)
+// a base without its trailing slash ('/x/overlap') would make every fetch '/x/overlaptraining…' — the README says the slash is optional
+const withSlash = (b) => (b && !b.endsWith('/') ? b + '/' : b)
+const assetBaseOf = (opts) => withSlash(opts.assetBase || globalConf().assetBase || (HOSTED ? BASE + '/overlap/' : SCRIPT_DIR))
 const apiBaseOf = (opts) => (opts.apiBase || globalConf().apiBase || (HOSTED ? BASE : '')).replace(/\/$/, '')
 
 // ------------------------------------------------------------ shared boot --
@@ -60,7 +62,9 @@ function loadShared(assetBase, alphabet) {
       const r = await fetch(assetBase + file)
       if (!r.ok) throw new Error(`MillirecOverlap: could not load ${assetBase}${file} (${r.status})`)
       const training = await r.json()
-      const matcher = await createMatcher(ShapeID, training, { locateFile: (f) => assetBase + f, alphabet: A })
+      let matcher
+      try { matcher = await createMatcher(ShapeID, training, { locateFile: (f) => assetBase + f, alphabet: A }) }
+      catch (e) { throw new Error(`MillirecOverlap: could not start the matcher — is ${assetBase}millirec.wasm served (as application/wasm)? (${String(e && e.message || e).slice(0, 160)})`) }
       return { training, matcher, alphabet: A }
     })().catch((e) => { sharedByKey.delete(key); throw e }))
   }
@@ -177,7 +181,7 @@ export class OverlapWidget {
     this.wordSource = null
     this.fading = []
     this.cur = null
-    this.activeId = null
+    this.activeId = null; this.activeType = null
     this.idleTimer = 0
     this.raf = 0
     this.destroyed = false
@@ -285,9 +289,15 @@ export class OverlapWidget {
     const pos = (e) => { const r = box.getBoundingClientRect(); return { x: (e.clientX - r.left) * S / r.width, y: (e.clientY - r.top) * S / r.height } }
     box.addEventListener('pointerdown', (e) => {
       if (e.button > 0 || !this.rec) return
-      if (this.activeId !== null && e.pointerType !== 'pen' && this.activeId !== e.pointerId) return   // a palm beside the pen
+      if (this.activeId !== null && this.activeId !== e.pointerId) {
+        // a finger or palm beside a drawing PEN is ignored; anything else means the last
+        // pointer's up never arrived (capture lost, an odd browser): finish its stroke and
+        // let this one draw, instead of locking the box against everything but a pen
+        if (this.activeType === 'pen' && e.pointerType !== 'pen') return
+        end({ pointerId: this.activeId }, false)
+      }
       e.preventDefault()
-      this.activeId = e.pointerId
+      this.activeId = e.pointerId; this.activeType = e.pointerType
       try { box.setPointerCapture(e.pointerId) } catch { /* synthetic pointer */ }
       clearTimeout(this.idleTimer)
       this.cur = [pos(e)]; this.curT0 = performance.now()
@@ -300,18 +310,21 @@ export class OverlapWidget {
       for (const ev of (evs && evs.length ? evs : [e])) this.cur.push(pos(ev))
       this._repaint()
     }, { passive: false })
-    const end = (e) => {
+    const end = (e, cancelled = false) => {
       if (this.activeId !== e.pointerId) return
       try { box.releasePointerCapture(e.pointerId) } catch { /* not captured */ }
-      this.activeId = null
+      this.activeId = null; this.activeType = null
       if (!this.cur) return
       let st = this.cur; this.cur = null
+      // a CANCELLED single point (a palm the OS took back, a gesture claiming the pointer) is not a dot
+      if (cancelled && st.length === 1) { this._repaint(); return }
       if (st.length === 1) { const p = st[0]; st = [{ x: p.x - 1, y: p.y }, { x: p.x + 1, y: p.y }] }
       this._apply(this.rec.addStroke(st, { t0: this.curT0, t1: performance.now() }), 'stroke')
       this._armIdle()
     }
-    box.addEventListener('pointerup', end)
-    box.addEventListener('pointercancel', end)
+    box.addEventListener('pointerup', (e) => end(e, false))
+    box.addEventListener('pointercancel', (e) => end(e, true))
+    box.addEventListener('lostpointercapture', (e) => end(e, true))   // after a pointerup this is a no-op (activeId is cleared)
     for (const ev of ['touchstart', 'touchmove']) box.addEventListener(ev, (e) => e.preventDefault(), { passive: false })
     box.addEventListener('contextmenu', (e) => e.preventDefault())
   }
@@ -629,7 +642,13 @@ export function sentenceStrip(wordsGroups, capH = 44, colors = {}) {
 function scan(root = document) {
   const els = root.querySelectorAll ? root.querySelectorAll('[data-millirec-overlap]') : []
   const made = []
-  for (const el of els) if (!el.__millirecOverlap) made.push(new OverlapWidget(el))
+  for (const el of els) if (!el.__millirecOverlap) {
+    const w = new OverlapWidget(el)
+    // a widget that fails to boot already shows the error and emits 'error'; scan()'s caller never sees
+    // its promise, so do not let it surface as an unhandled rejection too
+    if (w.ready && typeof w.ready.catch === 'function') w.ready.catch(() => {})
+    made.push(w)
+  }
   return made
 }
 

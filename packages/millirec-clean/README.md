@@ -89,15 +89,13 @@ your `index.html` shows up as a module-load error from the worker rather than a
 Vite, webpack 5 and Turbopack find and ship it on their own, and so does loading
 the package unbundled from your own server (e.g. `node_modules` served as-is).
 
-**From a CDN** (jsDelivr, unpkg): a browser will not start a worker script from
-another origin, so start it through a same-origin stand-in that imports it, and
-load the WASM from the CDN too:
+**From a CDN** (jsDelivr, unpkg) it works as it is: the worker cannot be
+started from another origin, so the package starts it through a same-origin
+stand-in that imports it, and loads the WASM from its own `dist/assets/` on the
+CDN (unless you called `setWasmAssetBase`).
 
 ```js
-const CDN = 'https://cdn.jsdelivr.net/npm/millirec-clean@0.1.0/dist/'
-const { cleanPage, setWorkerUrl, setWasmAssetBase } = await import(CDN + 'index.mjs')
-setWorkerUrl(URL.createObjectURL(new Blob([`import ${JSON.stringify(CDN + 'worker.mjs')}`], { type: 'text/javascript' })))
-setWasmAssetBase(CDN + 'assets/')
+import { cleanPage } from 'https://cdn.jsdelivr.net/npm/millirec-clean@0.1/dist/index.mjs'
 ```
 
 **esbuild, Rollup without a worker plugin, or anything else** leaves that line

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- **Loads from a CDN with nothing configured.** Imported from jsDelivr or unpkg, 0.1.0's worker was
+  refused by the browser (a worker script may not come from another origin) and `cleanPage` rejected.
+  The worker is now started through a same-origin stand-in that imports it, and — unless
+  `setWasmAssetBase` was called — the WASM is loaded from the package's own `dist/assets/`. A
+  cross-origin `setWorkerUrl(url)` is handled the same way. Same-origin and bundled use are unchanged.
+
 ## 0.1.0
 
 First release: the page cleaner (`cleanPage`, Pass A in a WASM worker, Pass B

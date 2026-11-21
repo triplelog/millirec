@@ -120,11 +120,18 @@ class StrokeWorker {
     return true
   }
 
+  // The cache key of a drawing. It holds the STROKE BOUNDARIES (the same points split into two
+  // strokes resample differently — the pen-up jump is skipped) and hashes x and y separately at
+  // 1/1000 of a unit, so 0–1 coordinates do not collapse (the old (x*7919+y)|0 truncated them).
   keyFor(input) {
-    const flat = Array.isArray(input[0]) ? input.flat() : input
-    let hash = 5381
-    for (const p of flat) hash = ((hash * 33) ^ ((p.x * 7919 + p.y) | 0)) >>> 0
-    return 'strokes:' + flat.length + ':' + hash.toString(36)
+    const strokes = Array.isArray(input[0]) ? input : [input]
+    let h1 = 0x811c9dc5, h2 = 0x01000193, n = 0
+    const mix = (v) => { h1 = Math.imul(h1 ^ v, 16777619); h2 = Math.imul(h2 ^ v, 2246822519) }
+    for (const st of strokes) {
+      mix(0x7fffffff ^ st.length)   // a stroke boundary
+      for (const p of st) { mix(Math.round(p.x * 1000) | 0); mix(Math.round(p.y * 1000) | 0); n++ }
+    }
+    return 'strokes:' + strokes.length + ':' + n + ':' + (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36)
   }
 
   async recognize(strokes) {
@@ -162,7 +169,7 @@ class StrokeWorker {
   }
 
   async rawScores(strokes) {
-    if (this.destroyed) return null
+    if (this.destroyed || !strokes || !strokes.length) return null   // as recognize() does (it threw on undefined)
     await this.readyPromise
     if (this.destroyed) return null
     if (!this.uploadTest(strokes)) return null

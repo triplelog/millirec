@@ -1,5 +1,5 @@
 // all-fast: digits, capitals and lowercase letters, the fast pair of networks
-// 72.63% top-1 on strangers' letters and digits (EMNIST, 18,600 test images) (87.34% if a letter's case does not matter), 20.01% escalated; 74.52% of the project's own writer's held-out drawings
+// 72.63% top-1 on strangers' letters and digits (EMNIST, 18,600 test images) (94.2% the likeliest of its own kind — digit, capital or lowercase), 20.01% escalated; 74.52% of the project's own writer's held-out drawings
 window.MILLIREC_CNN = {
   "classes": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
   "stages": [

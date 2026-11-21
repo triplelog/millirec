@@ -159,9 +159,9 @@ rec.destroy()                                                // let go of the mo
 | `lowercase` | a–z | 93.7% | 42 KB |
 | `lowercase-fast` | a–z | 91.3% | 47 KB |
 | `lowercase-small` | a–z | 89.7% | 10 KB (no pad, no wasm) |
-| `all` | 0–9, A–Z, a–z | 76.3% (90.6% ignoring case) | 45 KB |
-| `all-fast` | 0–9, A–Z, a–z | 72.6% (87.3% ignoring case) | 50 KB |
-| `all-small` | 0–9, A–Z, a–z | 70.0% (85.0% ignoring case) | 11 KB (no pad, no wasm) |
+| `all` | 0–9, A–Z, a–z | 76.3% (96.2% of its own kind) | 45 KB |
+| `all-fast` | 0–9, A–Z, a–z | 72.6% (94.2% of its own kind) | 50 KB |
+| `all-small` | 0–9, A–Z, a–z | 70.0% (93.3% of its own kind) | 11 KB (no pad, no wasm) |
 
 Measured on EMNIST test images, which none of the models were trained on (7,800 capitals, 3,000
 digits, 7,800 lowercase letters, 18,600 of all 62 together, from hundreds of writers). Every
@@ -170,7 +170,9 @@ network answers, a larger one takes the close calls; `-fast` sends fewer calls t
 one; `-small` is the small network alone, in plain JavaScript. Most of what `lowercase` gets wrong
 is `g`/`q` and `i`/`l`/`j`, which people draw alike. `all` reads digits, capitals and lowercase
 letters at once, but many letters are drawn the same in both cases (`c C`, `o O 0`, `s S`, `l I 1`),
-so its case is often a guess — the figure in brackets ignores case. When you know which alphabet a
+so the exact character is often a toss-up — the figure in brackets is how often the right one is the
+likeliest of its own kind (an `I` among the capitals: `recognize(strokes, { only })` with that kind's
+characters gets you that). When you know which alphabet a
 box takes, use that alphabet's option.
 
 `millirec/char-cnn/core` is the same recognizer without the drawing pad; it also runs inside a

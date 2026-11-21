@@ -1,5 +1,5 @@
 // all: digits, capitals and lowercase letters, the accurate pair of networks
-// 76.33% top-1 on strangers' letters and digits (EMNIST, 18,600 test images) (90.57% if a letter's case does not matter), 59.98% escalated; 76.92% of the project's own writer's held-out drawings
+// 76.33% top-1 on strangers' letters and digits (EMNIST, 18,600 test images) (96.17% the likeliest of its own kind — digit, capital or lowercase), 59.98% escalated; 76.92% of the project's own writer's held-out drawings
 window.MILLIREC_CNN = {
   "classes": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
   "stages": [

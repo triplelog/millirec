@@ -10,12 +10,16 @@
 import { spawn } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const PORT = 9333
+const PORT = Number(process.env.CDP_PORT) || 9333   // CDP_PORT: a port of its own, so several gates can run at once
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 let launches = 0
 export async function launch() {
   launches++
+  // A Chrome already on the port (left by a run that was killed) would keep it: ours fails to bind and every page
+  // opens in the OLD browser, with its old profile and HTTP cache — a test then runs yesterday's scripts. Refuse.
+  const stale = await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false)
+  if (stale) throw new Error(`something is already on Chrome's debugging port ${PORT} (a headless Chrome left by an earlier run?) — close it first: kill $(lsof -t -iTCP:${PORT} -sTCP:LISTEN)`)
   // a fresh profile per launch, deleted on close: a full games run launches Chrome ~25 times and the profiles once filled the disk
   const profile = `${process.env.TMPDIR || '/tmp'}/millirec-cdp-profile-${process.pid}-${launches}`
   const proc = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
@@ -66,6 +70,8 @@ export async function launch() {
         },
         /** Make this the visible target: a HIDDEN page's timers are throttled (a 100 ms timer measured 512–970 ms, inkgrid's commit timer sometimes never fired), so call it before the pen writes on a page when several are open. */
         async front() { await send('Page.bringToFront') },
+        /** Any DevTools command the helpers above do not cover (e.g. 'Network.clearBrowserCache'). */
+        cdp(method, params = {}) { return send(method, params) },
         async size({ width, height, mobile = false }) { await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile }) },
         async waitFor(expression, ms = 20000) {
           const t0 = Date.now()

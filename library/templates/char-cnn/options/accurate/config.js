@@ -1,12 +1,12 @@
-// accurate: the most accurate, still fast and small
-// 98.49% top-1, 0.24 ms mean via the kernel (worst case 0.9 ms), 20% escalated, 37 KB gzipped with the pad
+// accurate: capital letters A–Z, the accurate pair of networks
+// 96.15% top-1 on strangers' capitals written with a pen (UJI, 20 writers, 1,040 drawings); 98.37% on scanned ones (EMNIST, 7,800 test images)
 window.MILLIREC_CNN = {
   "classes": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
   "stages": [
     {
       "model": "tiny.bin",
       "head": "tiny.head.bin",
-      "theta": 2.032
+      "theta": 5.33
     },
     {
       "model": "base.q4.bin",

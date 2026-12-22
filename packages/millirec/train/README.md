@@ -9,7 +9,7 @@ result is a 7 KB model file that `millirec/char-cnn` loads like its own.
 seen from three to five drawings of each, in the browser, with no training step — it compares a
 new drawing with your examples inside the shipped network (see the package README, "Your own
 symbols"). On this folder's handwriting, with a network that was only ever trained on capital
-letters: three examples per digit read 96% of the other drawings of that writer's digits, five
+letters: three examples per digit read 98% of the other drawings of that writer's digits, five
 read 99%. Train a model, as below, when you want the last few percent, the smallest possible
 download, or a recognizer for many different writers.
 

@@ -109,30 +109,49 @@ export function parseHead(buf) {
   return readLinear(reader(buf))
 }
 
+// 3x3 same-padded conv + bias + ReLU, unrolled for k == 3: a model with another kernel size is read by
+// parseModel but computed WRONG here, silently (every exporter writes 3x3; this used to take any k)
 function conv3(c, inp, res, out) {
-  const { cout, cin, k, w, bias } = c
-  const plane = res * res, half = (k - 1) >> 1, per = cin * k * k
+  const { cout, cin, w, bias } = c
+  const plane = res * res, rm1 = res - 1
   for (let co = 0; co < cout; co++) {
-    const ob = co * plane, b = bias[co], wb = co * per
-    for (let y = 0; y < res; y++) {
-      for (let x = 0; x < res; x++) {
-        let s = b
-        for (let ci = 0; ci < cin; ci++) {
-          const ib = ci * plane, wc = wb + ci * k * k
-          for (let ky = 0; ky < k; ky++) {
-            const yy = y + ky - half
-            if (yy < 0 || yy >= res) continue
-            const row = ib + yy * res, wr = wc + ky * k
-            for (let kx = 0; kx < k; kx++) {
-              const xx = x + kx - half
-              if (xx < 0 || xx >= res) continue
-              s += w[wr + kx] * inp[row + xx]
-            }
-          }
+    const ob = co * plane, b = bias[co], wb = co * cin * 9
+    out.fill(b, ob, ob + plane)
+    for (let ci = 0; ci < cin; ci++) {
+      const ib = ci * plane, wc = wb + ci * 9
+      const w0 = w[wc], w1 = w[wc + 1], w2 = w[wc + 2]
+      const w3 = w[wc + 3], w4 = w[wc + 4], w5 = w[wc + 5]
+      const w6 = w[wc + 6], w7 = w[wc + 7], w8 = w[wc + 8]
+      for (let y = 1; y < rm1; y++) {
+        const r0 = ib + (y - 1) * res, r1 = ib + y * res, r2 = ib + (y + 1) * res, orow = ob + y * res
+        out[orow] += w1 * inp[r0] + w2 * inp[r0 + 1] + w4 * inp[r1] + w5 * inp[r1 + 1] + w7 * inp[r2] + w8 * inp[r2 + 1]
+        for (let x = 1; x < rm1; x++) {
+          out[orow + x] +=
+            w0 * inp[r0 + x - 1] + w1 * inp[r0 + x] + w2 * inp[r0 + x + 1] +
+            w3 * inp[r1 + x - 1] + w4 * inp[r1 + x] + w5 * inp[r1 + x + 1] +
+            w6 * inp[r2 + x - 1] + w7 * inp[r2 + x] + w8 * inp[r2 + x + 1]
         }
-        out[ob + y * res + x] = s > 0 ? s : 0
+        out[orow + rm1] += w0 * inp[r0 + rm1 - 1] + w1 * inp[r0 + rm1] + w3 * inp[r1 + rm1 - 1] + w4 * inp[r1 + rm1] + w6 * inp[r2 + rm1 - 1] + w7 * inp[r2 + rm1]
+      }
+      {
+        const r1 = ib, r2 = ib + res, orow = ob
+        out[orow] += w4 * inp[r1] + w5 * inp[r1 + 1] + w7 * inp[r2] + w8 * inp[r2 + 1]
+        for (let x = 1; x < rm1; x++) {
+          out[orow + x] += w3 * inp[r1 + x - 1] + w4 * inp[r1 + x] + w5 * inp[r1 + x + 1] + w6 * inp[r2 + x - 1] + w7 * inp[r2 + x] + w8 * inp[r2 + x + 1]
+        }
+        out[orow + rm1] += w3 * inp[r1 + rm1 - 1] + w4 * inp[r1 + rm1] + w6 * inp[r2 + rm1 - 1] + w7 * inp[r2 + rm1]
+      }
+      {
+        const r0 = ib + (rm1 - 1) * res, r1 = ib + rm1 * res, orow = ob + rm1 * res
+        out[orow] += w1 * inp[r0] + w2 * inp[r0 + 1] + w4 * inp[r1] + w5 * inp[r1 + 1]
+        for (let x = 1; x < rm1; x++) {
+          out[orow + x] += w0 * inp[r0 + x - 1] + w1 * inp[r0 + x] + w2 * inp[r0 + x + 1] + w3 * inp[r1 + x - 1] + w4 * inp[r1 + x] + w5 * inp[r1 + x + 1]
+        }
+        out[orow + rm1] += w0 * inp[r0 + rm1 - 1] + w1 * inp[r0 + rm1] + w3 * inp[r1 + rm1 - 1] + w4 * inp[r1 + rm1]
       }
     }
+    const end = ob + plane
+    for (let i = ob; i < end; i++) if (out[i] < 0) out[i] = 0
   }
 }
 
@@ -140,10 +159,16 @@ function pool2(inp, res, ch, out) {
   const r2 = res >> 1
   for (let c = 0; c < ch; c++) {
     const ib = c * res * res, ob = c * r2 * r2
-    for (let y = 0; y < r2; y++) for (let x = 0; x < r2; x++) {
-      const i0 = ib + 2 * y * res + 2 * x
-      const a = inp[i0], b = inp[i0 + 1], d = inp[i0 + res], e = inp[i0 + res + 1]
-      out[ob + y * r2 + x] = Math.max(a, b, d, e)
+    for (let y = 0; y < r2; y++) {
+      const r0 = ib + (y << 1) * res, r1 = r0 + res, orow = ob + y * r2
+      for (let x = 0; x < r2; x++) {
+        const i0 = r0 + (x << 1), i1 = r1 + (x << 1)
+        let m = inp[i0], b = inp[i0 + 1], d = inp[i1], e = inp[i1 + 1]
+        if (b > m) m = b
+        if (d > m) m = d
+        if (e > m) m = e
+        out[orow + x] = m
+      }
     }
   }
 }
@@ -153,23 +178,29 @@ function pool2(inp, res, ch, out) {
  *  hand it to `logits` for the softmax head. */
 export function embed(model, img) {
   const S = model.size
-  let cur = Float32Array.from(img), res = S, ch = 1
+  if (!model._bufA) {
+    let maxLen = S * S, r = S
+    for (const c of model.convs) { if (c.cout * r * r > maxLen) maxLen = c.cout * r * r; if (c.pool) r >>= 1 }
+    model._bufA = new Float32Array(maxLen)
+    model._bufB = new Float32Array(maxLen)
+    model._gap = new Float32Array(model.lin.in)
+  }
+  let cur = model._bufA, nxt = model._bufB, res = S, ch = 1
+  cur.set(img)
   for (const c of model.convs) {
-    const out = new Float32Array(c.cout * res * res)
-    conv3(c, cur, res, out)
-    cur = out; ch = c.cout
+    conv3(c, cur, res, nxt)
+    let t = cur; cur = nxt; nxt = t; ch = c.cout
     if (c.pool) {
-      const p = new Float32Array(ch * (res >> 1) * (res >> 1))
-      pool2(cur, res, ch, p)
-      cur = p; res >>= 1
+      pool2(cur, res, ch, nxt)
+      t = cur; cur = nxt; nxt = t; res >>= 1
     }
   }
-  const plane = res * res
-  const gap = new Float32Array(ch)
-  for (let c = 0; c < ch; c++) { let s = 0; for (let j = 0; j < plane; j++) s += cur[c * plane + j]; gap[c] = s / plane }
-  const { lin } = model
+  const plane = res * res, invPlane = 1 / plane
+  const gap = model._gap
+  for (let c = 0; c < ch; c++) { let s = 0, off = c * plane; for (let j = 0; j < plane; j++) s += cur[off + j]; gap[c] = s * invPlane }
+  const { lin } = model, lw = lin.w, lb = lin.bias, linIn = lin.in
   const e = new Float32Array(lin.out)
-  for (let o = 0; o < lin.out; o++) { let s = lin.bias[o]; for (let j = 0; j < lin.in; j++) s += lin.w[o * lin.in + j] * gap[j]; e[o] = s }
+  for (let o = 0; o < lin.out; o++) { let s = lb[o], off = o * linIn; for (let j = 0; j < linIn; j++) s += lw[off + j] * gap[j]; e[o] = s }
   return e
 }
 
@@ -270,10 +301,12 @@ export function drawStrokes(ctx, strokes, box = 120, lw = 7, pad = 10) {
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   for (const s of strokes) {
-    if (s.length < 2) continue
+    if (!s.length) continue
     ctx.beginPath()
-    ctx.moveTo((s[0].x - minX) * sc + pad, (s[0].y - minY) * sc + pad)
-    for (let i = 1; i < s.length; i++) ctx.lineTo((s[i].x - minX) * sc + pad, (s[i].y - minY) * sc + pad)
+    const x0 = (s[0].x - minX) * sc + pad, y0 = (s[0].y - minY) * sc + pad
+    ctx.moveTo(x0, y0)
+    if (s.length === 1) ctx.lineTo(x0 + 0.01, y0)
+    else for (let i = 1; i < s.length; i++) ctx.lineTo((s[i].x - minX) * sc + pad, (s[i].y - minY) * sc + pad)
     ctx.stroke()
   }
   return W
@@ -284,4 +317,94 @@ export function inkPlane(data, W, H) {
   const ink = new Float32Array(W * H)
   for (let i = 0, p = 0; i < ink.length; i++, p += 4) ink[i] = 1 - (data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114) / 255
   return ink
+}
+
+let _planeBuf = null
+/** Direct software capsule rasteriser: strokes -> 140x140 ink plane + tight active bounds, without a <canvas> or getImageData readback. */
+export function strokePlane(strokes, box = 120, lw = 7, pad = 10) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const s of strokes) for (const p of s) {
+    if (p.x < minX) minX = p.x
+    if (p.x > maxX) maxX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.y > maxY) maxY = p.y
+  }
+  const W = box + 2 * pad
+  const ink = (_planeBuf && _planeBuf.length === W * W) ? _planeBuf : (_planeBuf = new Float32Array(W * W))
+  ink.fill(0)
+  if (!(minX <= maxX)) return { ink, W, iMinX: 0, iMaxX: -1, iMinY: 0, iMaxY: -1 }
+  const sc = box / Math.max(maxX - minX, maxY - minY, 1)
+  const r = lw * 0.5, rOut = r + 0.5, rIn = r - 0.5, rOut2 = rOut * rOut, rIn2 = rIn * rIn
+  let iMinX = W, iMaxX = -1, iMinY = W, iMaxY = -1
+  const drawSeg = (ax, ay, bx, by) => {
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - rOut)), x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx) + rOut))
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by) - rOut)), y1 = Math.min(W - 1, Math.ceil(Math.max(ay, by) + rOut))
+    const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy, invL2 = l2 > 1e-6 ? 1 / l2 : 0
+    for (let y = y0; y <= y1; y++) {
+      const py = y + 0.5 - ay, row = y * W
+      for (let x = x0; x <= x1; x++) {
+        const cur = ink[row + x]
+        if (cur >= 1) continue
+        const px = x + 0.5 - ax
+        let t = (px * vx + py * vy) * invL2
+        if (t < 0) t = 0; else if (t > 1) t = 1
+        const dx = px - t * vx, dy = py - t * vy, d2 = dx * dx + dy * dy
+        if (d2 >= rOut2) continue
+        const v = d2 <= rIn2 ? 1 : rOut - Math.sqrt(d2)
+        if (v > cur) {
+          ink[row + x] = v
+          if (v > 0.15) {
+            if (x < iMinX) iMinX = x
+            if (x > iMaxX) iMaxX = x
+            if (y < iMinY) iMinY = y
+            if (y > iMaxY) iMaxY = y
+          }
+        }
+      }
+    }
+  }
+  for (const s of strokes) {
+    if (!s.length) continue
+    let ax = (s[0].x - minX) * sc + pad, ay = (s[0].y - minY) * sc + pad
+    if (s.length === 1) { drawSeg(ax, ay, ax, ay); continue }
+    for (let i = 1; i < s.length; i++) {
+      const bx = (s[i].x - minX) * sc + pad, by = (s[i].y - minY) * sc + pad
+      drawSeg(ax, ay, bx, by)
+      ax = bx; ay = by
+    }
+  }
+  return { ink, W, iMinX, iMaxX, iMinY, iMaxY }
+}
+
+/** Area-average resample of a strokePlane directly into the model's size x size input. */
+export function normalizePlane({ ink, W, iMinX, iMaxX, iMinY, iMaxY }, size = 32, inkBox = Math.round(size * 0.75)) {
+  const out = new Float32Array(size * size)
+  if (iMaxX < 0) return out
+  const cw = iMaxX - iMinX + 1, ch = iMaxY - iMinY + 1
+  const s = inkBox / Math.max(ch, cw)
+  const nh = Math.max(1, Math.round(ch * s)), nw = Math.max(1, Math.round(cw * s))
+  const fx = cw / nw, fy = ch / nh
+  const oy = (size - nh) >> 1, ox = (size - nw) >> 1
+  for (let y = 0; y < nh; y++) {
+    const y0 = y * fy, y1 = (y + 1) * fy, iy0 = Math.floor(y0), iy1 = Math.min(ch, Math.ceil(y1))
+    const outRow = (y + oy) * size + ox
+    for (let x = 0; x < nw; x++) {
+      const x0 = x * fx, x1 = (x + 1) * fx, ix0 = Math.floor(x0), ix1 = Math.min(cw, Math.ceil(x1))
+      let ss = 0, wsum = 0
+      for (let yy = iy0; yy < iy1; yy++) {
+        const wy = Math.min(y1, yy + 1) - Math.max(y0, yy)
+        if (wy <= 0) continue
+        const srcRow = (yy + iMinY) * W + iMinX
+        for (let xx = ix0; xx < ix1; xx++) {
+          const wx = Math.min(x1, xx + 1) - Math.max(x0, xx)
+          if (wx <= 0) continue
+          const wxy = wx * wy
+          ss += ink[srcRow + xx] * wxy
+          wsum += wxy
+        }
+      }
+      out[outRow + x] = wsum > 0 ? ss / wsum : 0
+    }
+  }
+  return out
 }

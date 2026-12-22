@@ -1,5 +1,12 @@
 // Vanilla port of the MiniCanvas drawing surface (pointer events, coalesced
 // moves, single-point strokes widened so a tap still registers).
+//
+// The input path carries the iPadOS fixes found on the writing page
+// (server/public/wordgpu/pensurface.mjs): passive:false listeners with
+// preventDefault, touchstart/touchmove swallowed (else a quick second tap
+// becomes a text selection), ONE active pointer with palms ignored, the rect
+// read once per stroke, capture released on commit, a new pen-down committing
+// a stroke whose up never came, and no full repaint per pointermove.
 
 import { isScribble } from './scribble.js'
 
@@ -69,6 +76,20 @@ export function createDrawCanvas({ width = 160, height = 90, ink = '#111827', on
     ctx.beginPath()
     ctx.moveTo(st[0].x, st[0].y)
     for (let i = 1; i < st.length; i++) ctx.lineTo(st[i].x, st[i].y)
+    ctx.stroke()
+  }
+
+  /** Append the segments of `st` after index `from` (the stroke being drawn). */
+  function paintFrom(st, from) {
+    if (st.length < 2 || from >= st.length - 1) return
+    ctx.lineWidth = 2.5
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = ink
+    ctx.beginPath()
+    ctx.moveTo(st[Math.max(0, from)].x, st[Math.max(0, from)].y)
+    for (let i = Math.max(1, from + 1); i < st.length; i++) ctx.lineTo(st[i].x, st[i].y)
     ctx.stroke()
   }
 
@@ -153,12 +174,15 @@ export function createDrawCanvas({ width = 160, height = 90, ink = '#111827', on
 
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button > 0) return
-    if (activeId !== null && activeId !== e.pointerId) {
-      // A second pointer while one is drawing: a finger or palm beside a pen
-      // is a palm and is ignored; anything else means the first pointer's
-      // up never arrived (capture lost, odd browser), so commit what it drew
-      // and let the new pointer take over instead of locking the pad.
-      if (activeType === 'pen' && e.pointerType !== 'pen') return
+    if (activeId !== null) {
+      // A pointer comes down while a stroke is still open. A finger or palm
+      // beside a pen is a palm and is ignored. Anything else means the last
+      // stroke's up never arrived — a new stroke begun before it settled (a
+      // quick next stroke on iPadOS, or the mouse, whose id is always the
+      // same), a lost capture, an odd browser — so COMMIT what it drew and
+      // let this pointer draw. It used to happen only for a different id: the
+      // same id restarted `current` and silently dropped the open stroke.
+      if (activeType === 'pen' && e.pointerType !== 'pen' && e.pointerId !== activeId) return
       finish({ pointerId: activeId })
     }
     e.preventDefault()
@@ -185,8 +209,12 @@ export function createDrawCanvas({ width = 160, height = 90, ink = '#111827', on
       for (const ev of events) { const p = getPos(ev); if (eraseAt(p.x, p.y)) erasedAny = true }
       return
     }
+    // Only the NEW piece is painted: a full repaint per move is what made
+    // iPadOS drop the next stroke on the writing page (wordgpu/pensurface.mjs);
+    // render() runs on pen-down, pen-up and every change of the ink.
+    const from = current.length - 1
     for (const ev of events) current.push(getPos(ev))
-    render()
+    paintFrom(current, from)
   }, { passive: false })
 
   const finish = (e, cancelled = false) => {
@@ -248,8 +276,14 @@ export function createDrawCanvas({ width = 160, height = 90, ink = '#111827', on
     }
     render()
   }
-  canvas.addEventListener('pointerup', (e) => finish(e))
-  canvas.addEventListener('pointercancel', (e) => finish(e, true))
+  // passive:false and preventDefault on the way UP too, as on the way down: Safari otherwise goes on to
+  // synthesise its own touch behaviour for the gesture (pensurface.mjs, fix 1)
+  canvas.addEventListener('pointerup', (e) => { if (e.pointerId === activeId) e.preventDefault(); finish(e) }, { passive: false })
+  canvas.addEventListener('pointercancel', (e) => finish(e, true), { passive: false })
+  // A capture taken away mid-stroke (the OS, a dialog, the element moving) means no pointerup will
+  // reach this canvas: end the stroke now rather than at the next pen-down. After a pointerup this
+  // is a no-op (activeId is already cleared). As overlap does.
+  canvas.addEventListener('lostpointercapture', (e) => { if (!canvas.hasPointerCapture || !canvas.hasPointerCapture(e.pointerId)) finish(e, true) })
 
   return {
     el: canvas,
@@ -273,6 +307,16 @@ export function createDrawCanvas({ width = 160, height = 90, ink = '#111827', on
       if (!dropped || !dropped.length) return false
       strokes = strokes.length ? [...dropped, ...strokes] : dropped
       dropped = null
+      lastEndAt = now()
+      armStale()
+      render()
+      if (onStrokeEnd) onStrokeEnd(strokes)
+      return true
+    },
+    /** Take back the last stroke (a multi-line pad's undo button). False when there is none. */
+    undoStroke() {
+      if (!strokes.length) return false
+      strokes = strokes.slice(0, -1)
       lastEndAt = now()
       armStale()
       render()

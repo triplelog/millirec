@@ -22,12 +22,17 @@ export declare function loadOption(name: OptionName, opts?: { assetBase?: string
 export declare class MillirecCharCnnCore {
   /** A string is a shipped option's name: create('fast') = create({ option: 'fast' }). */
   static create(opts?: CreateOptions | OptionName): Promise<MillirecCharCnnCore>
+  readonly engine: 'char-cnn'
+  /** The option's classes (teach() does not change them; it returns the taught names). */
   readonly classes: string[]
   readonly ready: Promise<void>
   /** `only` restricts the reading to these classes. */
   recognize(strokes: Strokes | Stroke, opts?: { only?: string | string[] | Set<string> }): Promise<(Reading[] & { stage?: number }) | null>
-  /** Refit the last stage's head on your own drawings: { 'A': [strokes, ...], ... }.
-   *  Anchored to the shipped head, so a few samples nudge a letter and many take it over.
+  /** Lean toward one writer's hand: { 'A': [strokes, ...], ... }. One drawing of each character already helps, more
+   *  help further, and characters without a drawing are read much as before (in `all`, a same-shaped one such as O
+   *  beside a sampled o is not). The last stage's head is refit on the
+   *  drawings (`prior`, default 0.1: how firmly it is held to the shipped one), and a character gains for looking
+   *  like the closest of its drawings.
    *  Classes outside `classes` are ignored (the CNN cannot learn new characters this way). */
   personalize(samples: Record<string, Array<Strokes | Stroke>>, opts?: { steps?: number; lr?: number; prior?: number }): Promise<{ n: number; classes: string[] } | null>
   /** Back to the shipped head. */

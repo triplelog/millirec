@@ -1,5 +1,74 @@
 # Changelog
 
+## 0.3.0
+
+- **char-cnn reads pen strokes much better.** Every option is retrained on pen strokes (UJI Pen
+  Characters) as well as scanned handwriting. Read right, of strangers' pen strokes: `lowercase` 84.4 →
+  94.4%, `accurate` 94.3 → 96.2%, `digits` 97.8 → 99.0%, `all` 69.5 → 78.5%; the small options gain the
+  most. Same file sizes. On scanned handwriting most options are within half
+  a point of before; `lowercase-small` is 0.8 points lower, `all` 1.2, `all-fast` 1.7 and `all-small` 2.6.
+  The accuracy tables now give both.
+- **`personalize()` learns more from each drawing.** A drawing that looks like one of the writer's own
+  samples now leans toward that character, and the default `prior` is 0.1 (it was 1). With one sample of
+  each character, on people the network never saw: `lowercase` 95.0 → 96.7% (95.8% with the old
+  `personalize()`), `all` 77.9 → 83.3% (80.3%). A few samples of the common characters and none of the
+  others is fine: the others are read about as before, but for same-shaped ones in `all` (o, O and 0). A
+  refit takes as long as before.
+- **The pad can be taken down, stepped back and erased.** `attachPad()` and `attach()` return four more
+  methods: `destroy()`, `undoStroke()`, `setErasing()` and `isErasing()`.
+- **The pad no longer reports a reading of ink that is gone.** Clearing the pad (or drawing on) while a
+  character was being read used to be followed by that old reading. A recognizer that fails now fires
+  `millirec:error` instead of an unhandled rejection.
+- **char-cnn loads in fewer round trips.** The kernel, its wasm and every model file are fetched at
+  once instead of one after another, and the wasm once instead of once per network.
+- **overlap**: `millirec-overlap:select` gives the word as the box spells it (it was always in capitals,
+  even from a lowercase box), and the suggestions no longer touch the buttons under them.
+- **teach()**: two `teach(…, { add: true })` calls at once both count (the later one used to win).
+- **`millirec/code`: handwritten codes with no server.** A box where a visitor writes (or types) a
+  6-character code from a 29-character alphabet the recognizer cannot confuse, and is sent to *your*
+  address for it (`data-url="…/{code}"`), optionally after asking your server whether the code exists
+  (`data-check`), or from a fixed list (`data-codes`). `generateCode()`, `isCode()` and
+  `normalizeCode()` are for the server that hands codes out; they run in Node. A pasted code may hold
+  spaces or dashes, and Enter asks again after a lookup that failed. Script tag:
+  `dist/code/millirec-code.min.js`. This replaces the self-hosted codes server, which is gone, rooms
+  and all.
+
+## 0.2.0
+
+- **`createRecognizer()`: say what to read, not which engine.** `import { createRecognizer } from
+  'millirec'`, then `createRecognizer('digits')`, `createRecognizer({ alphabet: 'lowercase', priority:
+  'small' })` or `createRecognizer({ examples: { yes: [...], no: [...] } })`. It picks char-cnn for
+  digits, capitals, lowercase and all (read from strangers), and char-lite for punctuation and for
+  your own symbols, and imports only the engine it picks. `chooseEngine()` says what it would load
+  without loading it. The README opens with a guide to which engine suits what.
+- **The two engines share their surface.** char-lite gains `recognize(strokes, { only })` (answer
+  among some classes, as char-cnn has), `teach()` / `forget()` (read symbols of your own alone, the
+  same call as char-cnn's), and `classes` and `engine`; char-cnn gains `engine`. A set with fewer
+  than three classes now returns each reading once instead of padding with repeats.
+- **The pad on its own: `millirec/pad`.** `attachPad(el, recognizer, options)` drives any
+  recognizer with `recognize(strokes)`, the pad-less cores included; the new `recognizeOptions`
+  option (also on `attach()`) passes e.g. `{ only: '0123456789' }` to every reading.
+- **The pad and overlap keep a stroke begun before the last one's pen-up arrived.** A pointer coming
+  down with the same id as the open stroke (the mouse always has one id; a quick next stroke) used to
+  throw the open stroke away; it is committed now. A lost pointer capture ends the stroke instead of
+  leaving it open until the next pen-down, and while drawing only the new segment is painted (a full
+  repaint per move is what made iPadOS drop the next stroke on the project's writing page). overlap
+  also reads its box's position once per stroke instead of once per sample, and its colours once.
+- **`millirec/char-lite/core`**: char-lite without the pad (5 KB gzipped instead of 8), as
+  `millirec/char-cnn/core` is for char-cnn.
+- **char-cnn is 2–5× faster.** Strokes are drawn in software instead of on a
+  `<canvas>` and read back (about 0.05 ms per character in Chrome), the plain-JS
+  network reuses its buffers (the `-small` options: 0.14 ms instead of 0.75 ms), and the WebAssembly
+  kernel is 2.3× faster. A single tap is now ink (the dot of an `i`, a full stop).
+- **char-cnn reads a little better**: every model's last layer was refitted on its shipped, quantised
+  weights (chosen on held-out training data, never the test set). On strangers' EMNIST drawings:
+  capitals 98.5 / 97.9 / 96.8%, digits 99.6 / 99.5 / 99.1%, lowercase 93.8 / 91.9 / 90.4%, all
+  77.2 / 74.0 / 71.5% (accurate / fast / small).
+- **The `-small` options ship their 4-bit model file** (3.8 KB instead of 7.0 KB), so each stays
+  under 11 KB gzipped with its runtime.
+- `'millirec'` still exports `MillirecCharLite`, `loadSet` and `SETS`, so 0.1 imports work
+  unchanged.
+
 ## 0.1.3
 
 - **char-cnn: nine new options.** Digits and lowercase letters now come as `accurate` (the existing

@@ -30,6 +30,8 @@ export interface CreateOptions {
 }
 
 export interface AttachOptions {
+  /** Passed to every recognize() the pad makes, e.g. { only: '0123456789' }. */
+  recognizeOptions?: { only?: string | string[] | Set<string> }
   /** Pad size in CSS px (default 240 x 240). */
   width?: number
   height?: number
@@ -56,18 +58,29 @@ export interface Pad {
   configure(opts: Pick<AttachOptions, 'idleOverwrite' | 'scribbleClear' | 'scribble' | 'staleAlpha'>): void
   setInk(color: string): void
   repaint(): void
+  /** Take back the last stroke; false when there is none. */
+  undoStroke(): boolean
+  /** While on, the pen rubs out the strokes it passes over instead of drawing. */
+  setErasing(on: boolean): void
+  isErasing(): boolean
+  /** Take the pad off the page: no more events, no timer left running. The recognizer is untouched. */
+  destroy(): void
   canvas: HTMLCanvasElement
 }
 
-/** `millirec:result` — after every stroke (and with empty results when the pad empties). */
+/** `millirec:result` — the reading of what is on the pad, after every stroke (and with empty results when the pad empties).
+ *  A reading that arrives after the ink has changed is not reported. */
 export interface ResultDetail { results: Reading[] | null; strokes: Strokes }
 /** `millirec:clear` — the pad dropped its own ink: 'idle' (idleOverwrite) or 'scribble'. `undo()` puts it back. */
 export interface ClearDetail { reason: 'idle' | 'scribble'; undo: () => boolean }
+/** `millirec:error` — the recognizer's recognize() rejected. Also logged to the console unless preventDefault() is called. */
+export interface ErrorDetail { error: unknown; strokes: Strokes }
 
 declare global {
   interface HTMLElementEventMap {
     'millirec:result': CustomEvent<ResultDetail>
     'millirec:clear': CustomEvent<ClearDetail>
+    'millirec:error': CustomEvent<ErrorDetail>
   }
 }
 
@@ -77,23 +90,41 @@ export type SetName = (typeof SETS)[number]
 /** Fetch a shipped training set. */
 export declare function loadSet(name: SetName, opts?: { assetBase?: string }): Promise<Training>
 
-export declare class MillirecCharLite {
-  static create(opts: CreateOptions): Promise<MillirecCharLite>
+/** What recognize() can be restricted to: a string of one-character classes, or a list/Set of class names. */
+export type Only = string | string[] | Set<string>
+
+export declare class MillirecCharLiteCore {
+  static create(opts: CreateOptions): Promise<MillirecCharLiteCore>
   /** Strokes → one sample. Pass the set's pointsPerShape (shipped sets: 25). */
   static strokesToSample(strokes: Strokes | Stroke, pointsPerShape?: number): Sample | null
   /** A copy of `training` with your own drawings added per class (new classes allowed). */
   static withSamples(training: Training | Record<string, Sample[]>, extra: Record<string, Array<Strokes | Stroke | Sample>>, opts?: { replace?: boolean }): Training
-  static createDrawCanvas(opts?: object): unknown
+  readonly engine: 'char-lite'
+  /** The training set's classes (teach() does not change them; it returns the taught names). */
+  readonly classes: string[]
   readonly charList: string[]
   readonly ready: Promise<void>
-  /** null for an empty drawing, and after destroy(). */
-  recognize(strokes: Strokes | Stroke): Promise<Reading[] | null>
+  /** null for an empty drawing, and after destroy(). `only` answers among those classes alone, scoring every template
+   *  exactly — slower, and its runner-ups can differ from a plain recognize()'s (the first answer does not); plugins'
+   *  rerank does not run. Fewer than three readings when fewer classes are possible. */
+  recognize(strokes: Strokes | Stroke, opts?: { only?: Only }): Promise<Reading[] | null>
   /** Raw per-template costs: costs[i] holds one cost per training sample of classes[i] (lower is closer). */
   rawScores(strokes: Strokes | Stroke): Promise<{ classes: string[]; costs: number[][] } | null>
+  /** Read symbols of your own from a few drawings each: recognize() then answers among the taught names only.
+   *  `{ add: true }` keeps what was taught before. null when no drawing was usable. To ADD symbols to the
+   *  training set instead, build it with withSamples(). */
+  teach(examples: Record<string, Array<Strokes | Stroke>>, opts?: { add?: boolean }): Promise<{ classes: string[]; n: number } | null>
+  /** Drop what teach() learned. */
+  forget(): void
   use(plugin: { rerank?: (out: unknown, ctx: unknown) => unknown }): this
-  /** Mount a drawing pad in `el`; `el` then fires 'millirec:result' and 'millirec:clear'. */
-  attach(el: HTMLElement, opts?: AttachOptions): Pad
-  /** Stop the instance's Worker (each instance holds one, plus a wasm matcher). Pending and later
+  /** Stop the instance's Workers (one, plus one while something is taught). Pending and later
    *  recognize()/rawScores() calls resolve null. */
   destroy(): void
+}
+
+export declare class MillirecCharLite extends MillirecCharLiteCore {
+  static create(opts: CreateOptions): Promise<MillirecCharLite>
+  static createDrawCanvas(opts?: object): unknown
+  /** Mount a drawing pad in `el`; `el` then fires 'millirec:result' and 'millirec:clear'. */
+  attach(el: HTMLElement, opts?: AttachOptions): Pad
 }

@@ -1,7 +1,7 @@
 {
   "name": "millirec",
-  "version": "0.1.3",
-  "description": "Small, fast handwriting recognition in the browser: drawn characters, digits and symbols, trainable on your own strokes.",
+  "version": "0.3.0",
+  "description": "Small, fast handwriting recognition in the browser: drawn characters, digits and symbols — a CNN for standard alphabets, a point-cloud matcher you can teach any symbol.",
   "license": "MIT",
   "author": "Robert Wilcox",
   "homepage": "https://millirec.com",
@@ -11,18 +11,27 @@
   },
   "bugs": "https://millirec.com/help.html",
   "type": "module",
-  "main": "./dist/char-lite/index.js",
-  "types": "./dist/char-lite/index.d.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
       "char-lite": [
         "dist/char-lite/index.d.ts"
+      ],
+      "char-lite/core": [
+        "dist/char-lite/core.d.ts"
       ],
       "char-cnn": [
         "dist/char-cnn/index.d.ts"
       ],
       "char-cnn/core": [
         "dist/char-cnn/core.d.ts"
+      ],
+      "pad": [
+        "dist/pad/index.d.ts"
+      ],
+      "code": [
+        "dist/code/index.d.ts"
       ],
       "overlap": [
         "dist/overlap/index.d.ts"
@@ -51,12 +60,16 @@
   ],
   "exports": {
     ".": {
-      "types": "./dist/char-lite/index.d.ts",
-      "default": "./dist/char-lite/index.js"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./char-lite": {
       "types": "./dist/char-lite/index.d.ts",
       "default": "./dist/char-lite/index.js"
+    },
+    "./char-lite/core": {
+      "types": "./dist/char-lite/core.d.ts",
+      "default": "./dist/char-lite/core.js"
     },
     "./char-cnn": {
       "types": "./dist/char-cnn/index.d.ts",
@@ -65,6 +78,14 @@
     "./char-cnn/core": {
       "types": "./dist/char-cnn/core.d.ts",
       "default": "./dist/char-cnn/core.js"
+    },
+    "./pad": {
+      "types": "./dist/pad/index.d.ts",
+      "default": "./dist/pad/index.js"
+    },
+    "./code": {
+      "types": "./dist/code/index.d.ts",
+      "default": "./dist/code/index.js"
     },
     "./char-lite/sets/*.json": "./dist/char-lite/sets/*.json",
     "./char-cnn/options/*.json": "./dist/char-cnn/options/*.json",
@@ -88,7 +109,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
-    "test": "node build.mjs && node test/verify.mjs && node test/fixes.mjs",
+    "test": "node build.mjs && node test/verify.mjs && node test/fixes.mjs && node test/front.mjs && node test/code.mjs",
     "prepack": "node build.mjs"
   },
   "engines": {

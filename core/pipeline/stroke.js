@@ -91,7 +91,9 @@ export function resamplePolyline(polyline, n = POINTS_PER_SHAPE) {
 export function resampleStrokes(strokes, n = POINTS_PER_SHAPE) {
   const segs = [] // {ax, ay, bx, by, cumStart, cumEnd}
   let cum = 0
-  for (const stroke of strokes) {
+  for (const raw of strokes) {
+    // a tap (one point) is a short dash, so the dot of an i or a lone full stop is not dropped
+    const stroke = raw.length === 1 ? [{ x: raw[0].x - 0.5, y: raw[0].y }, { x: raw[0].x + 0.5, y: raw[0].y }] : raw
     for (let i = 1; i < stroke.length; i++) {
       const dx = stroke[i].x - stroke[i - 1].x
       const dy = stroke[i].y - stroke[i - 1].y

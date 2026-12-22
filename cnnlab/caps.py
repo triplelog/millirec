@@ -185,23 +185,65 @@ class HeadNorm:
 
 
 
+def augment_device(torch, v):
+    """E.augment() for a whole batch on the device the net is on: the same affine, thickness, noise and
+    grey-ink ranges, bilinear like PIL's. v: (n, 1, size, size) in 0..1."""
+    F = torch.nn.functional
+    n, size, dev = len(v), v.shape[-1], v.device
+    def u(lo, hi):
+        return torch.rand(n, device=dev) * (hi - lo) + lo
+    ang, sc, shear, k = u(-9, 9) * np.pi / 180, u(0.86, 1.14), u(-0.16, 0.16), 2 * 2.5 / size
+    ca, sa = torch.cos(ang) / sc, torch.sin(ang) / sc
+    th = torch.stack([torch.stack([ca, sa + shear, u(-k, k)], 1), torch.stack([-sa, ca, u(-k, k)], 1)], 1)
+    v = F.grid_sample(v, F.affine_grid(th, (n, 1, size, size), align_corners=False), align_corners=False)
+    t = torch.rand(n, 1, 1, 1, device=dev)
+    p = F.pad(v, (1, 1, 1, 1))
+    up, down, left, right = p[:, :, :-2, 1:-1], p[:, :, 2:, 1:-1], p[:, :, 1:-1, :-2], p[:, :, 1:-1, 2:]
+    dilated = torch.maximum(torch.maximum(torch.maximum(up, down), torch.maximum(left, right)), v) * 0.9
+    eroded = torch.minimum(torch.minimum(v, up), left)
+    v = torch.where(t < 0.25, dilated, torch.where(t < 0.4, eroded, v))
+    v = (v + torch.randn_like(v) * 0.03).clamp(0, 1)
+    r = torch.rand(n, 1, 1, 1, device=dev)
+    v = torch.where(r < 0.5, v.clamp_min(1e-6) ** u(0.5, 1.8).view(-1, 1, 1, 1), v)
+    return v / v.amax((2, 3), keepdim=True).clamp_min(0.05)
+
+
 def train(torch, nn, X, y, n_classes, arch, dim, epochs, batch, lr, seed, head_norm=False,
           teacher=None, distill_t=4.0, distill_w=0.7, X_teacher=None, aux_after=0, aux_w=0.5,
-          init_net=None, qat_bits=0, sparsity=0.0, warm_frac=0.4):
+          init_net=None, qat_bits=0, sparsity=0.0, warm_frac=0.4, device='cpu', pen=None, pen_per_class=0):
     """`teacher`: a callable giving logits for X_teacher (same rows as X, at the
     teacher's own raster size) — knowledge distillation: loss = (1-w)*CE +
     w*T^2*KL(student/T || teacher/T). The soft targets are computed on the
     UN-augmented image (the teacher saw the clean pool), the student sees the
-    augmented one; a mild mismatch that regularises rather than confuses."""
+    augmented one; a mild mismatch that regularises rather than confuses.
+
+    `device` other than 'cpu' keeps the images and the augmentation there too (X as uint8 or float).
+    `pen`: which rows are pen strokes (tuning/pen-set.mjs writes many varied copies of each drawing);
+    each epoch reads `pen_per_class` of them per class, a fresh draw, beside every other row once."""
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     net = init_net if init_net is not None else E.make_model(torch, nn, n_classes, dim, arch)
+    net.to(device)
+    on_device = device != 'cpu'
+    assert not (on_device and (teacher is not None or aux_after)), '--distill and --auxAfter train on the CPU only'
+    unit_ink = (lambda b: b.astype(np.float32) / 255.0) if X.dtype == np.uint8 else (lambda b: b)
+    if on_device:
+        Xd, yd = torch.from_numpy(X).to(device), torch.from_numpy(y).long().to(device)
+    pen_of = [np.flatnonzero(pen & (y == c)) for c in range(n_classes)] if pen is not None and pen_per_class else []
+    rest = np.flatnonzero(~pen) if pen_of else None
+
+    def epoch_rows():
+        if not pen_of:
+            return rng.permutation(len(X))
+        some = [np.concatenate([rng.permutation(r) for _ in range(-(-pen_per_class // len(r)))])[:pen_per_class] for r in pen_of if len(r)]
+        return rng.permutation(np.concatenate([rest, *some]))
+    n_epoch = len(X) if not pen_of else len(rest) + pen_per_class * sum(len(r) > 0 for r in pen_of)
     model = AuxExit(torch, nn, net, aux_after, head_norm) if aux_after else (HeadNorm(torch, net) if head_norm else net)
     from torch.nn.utils import parametrize
     warm_epoch = int(round(epochs * warm_frac)) if (qat_bits or sparsity) else epochs + 1
     armed = False
     opt = torch.optim.AdamW(model.parameters() if aux_after else net.parameters(), lr=lr, weight_decay=1e-4)
-    steps = epochs * max(1, len(X) // batch)
+    steps = epochs * max(1, n_epoch // batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps)
     lossf = nn.CrossEntropyLoss(label_smoothing=0.1)
     soft = None
@@ -223,12 +265,18 @@ def train(torch, nn, X, y, n_classes, arch, dim, epochs, batch, lr, seed, head_n
                     parametrize.register_parametrization(m, 'weight', make_parametrization(torch, nn, lambda x, mask=mask: x * mask))
                 if qat_bits:
                     parametrize.register_parametrization(m, 'weight', make_parametrization(torch, nn, FakeQuant(torch, qat_bits)))
-        perm = rng.permutation(len(X))
+        perm = epoch_rows()
         for s in range(0, len(perm) - batch + 1, batch):
             idx = perm[s:s + batch]
-            av = E.augment(X[idx], rng)
-            xb = torch.from_numpy(av[:, None, :, :])
-            yb = torch.from_numpy(y[idx]).long()
+            if on_device:
+                at = torch.from_numpy(idx).to(device)
+                xb = Xd[at][:, None]
+                xb = augment_device(torch, xb.float() / 255.0 if X.dtype == np.uint8 else xb)
+                yb = yd[at]
+            else:
+                av = E.augment(unit_ink(X[idx]), rng)
+                xb = torch.from_numpy(av[:, None, :, :])
+                yb = torch.from_numpy(y[idx]).long()
             opt.zero_grad()
             if aux_after:
                 z, z_aux = model.both(xb)
@@ -245,9 +293,10 @@ def train(torch, nn, X, y, n_classes, arch, dim, epochs, batch, lr, seed, head_n
     if armed:
         for m in quant_modules(net, nn):
             parametrize.remove_parametrizations(m, 'weight', leave_parametrized=True)
+    net.to('cpu')
     model.eval() if aux_after else net.eval()
     with torch.no_grad():
-        acc = float(np.mean(np.concatenate([model(torch.from_numpy(X[i:i + 1024][:, None])).argmax(1).numpy() for i in range(0, len(X), 1024)]) == y))
+        acc = float(np.mean(np.concatenate([model(torch.from_numpy(unit_ink(X[i:i + 1024])[:, None])).argmax(1).numpy() for i in range(0, len(X), 1024)]) == y))
     return net, model, acc
 
 
@@ -270,6 +319,9 @@ def main():
     ap.add_argument('--sparsity', type=float, default=0.0, help='unstructured magnitude pruning to this fraction of zero weights (mask fixed after 40%% of the epochs)')
     ap.add_argument('--prune-from', default='', help='tag of a trained model to channel-prune and fine-tune')
     ap.add_argument('--prune', type=float, default=0.0, help='fraction of output channels to drop per conv (with --prune-from)')
+    ap.add_argument('--device', default='cpu', help='cpu | mps | cuda: where to train (images and augmentation go there too)')
+    ap.add_argument('--final', action='store_true', help="also train on the rows marked split 'held' — the held-out writers of tuning/pen-set.mjs (the network that ships; its scores come from the one trained without)")
+    ap.add_argument('--pen-per-class', type=int, default=0, help='rows with src uji/mine are read this many per class each epoch, a fresh draw (0 = every row)')
     ap.add_argument('--export-bits', default='4', help='comma list of extra n-bit files to write (3,4,5,6)')
     args = ap.parse_args()
     caps = args.dir if os.path.isabs(args.dir) else os.path.join(ROOT, args.dir)
@@ -287,13 +339,17 @@ def main():
     is_test = np.array([c.get('split') == 'test' for c in cells])
     rank = np.array([-1 if c.get('rank') is None else c['rank'] for c in cells])
     in_pool = ~is_test if not args.per_class else (~is_test) & (rank < args.per_class)
+    if not args.final:
+        in_pool &= np.array([c.get('split') != 'held' for c in cells])
+    is_pen = np.array([c.get('src') in ('uji', 'mine') for c in cells])
     rp = os.path.join(caps, 'train-report.json')
     report = json.load(open(rp)) if os.path.exists(rp) else {}
     images = {}
 
     def imgs(size):
         if size not in images:
-            X = np.fromfile(os.path.join(caps, f'images-{size}.f32'), np.float32).reshape(-1, size, size)
+            u8 = os.path.join(caps, f'images-{size}.u8')   # tuning/pen-set.mjs writes bytes, a quarter of the size
+            X = (np.fromfile(u8, np.uint8) if os.path.exists(u8) else np.fromfile(os.path.join(caps, f'images-{size}.f32'), np.float32)).reshape(-1, size, size)
             assert len(X) == len(cells), (len(X), len(cells))
             images[size] = X
         return images[size]
@@ -333,7 +389,8 @@ def main():
             net, model, acc = train(torch, nn, X[keep], y_all[keep], len(classes), arch, args.dim,
                                     args.epochs, args.batch, args.lr, args.seed, head_norm=args.headNorm,
                                     teacher=teacher, X_teacher=Xt, aux_after=args.auxAfter,
-                                    init_net=init_net, qat_bits=args.qat, sparsity=args.sparsity)
+                                    init_net=init_net, qat_bits=args.qat, sparsity=args.sparsity,
+                                    device=args.device, pen=is_pen[keep], pen_per_class=args.pen_per_class)
             tag = (args.tag or '{arch}-f' + f).replace('{arch}', arch)
             nb, n8 = write_bin(net, nn, size, args.dim, os.path.join(caps, tag + '.bin'), verbose=False)
             # extra n-bit files: exact levels for a QAT model (max rule), least-squares otherwise
@@ -351,7 +408,7 @@ def main():
                 aux_meta = dict(auxAfter=args.auxAfter, auxIn=model.aux_in, aux_bytes=len(blk))
             meta_out = dict(arch=arch, size=size, fold=f, train_rows=int(keep.sum()), per_class=args.per_class or None,
                             train_acc=round(acc, 4), bin_bytes=nb, q4_bytes=nb4, head_bytes=nh, int8=n8, epochs=args.epochs,
-                            seed=args.seed, headNorm=bool(args.headNorm), distill=args.distill or None, dim=args.dim,
+                            seed=args.seed, final=args.final or None, pen_per_class=args.pen_per_class or None, headNorm=bool(args.headNorm), distill=args.distill or None, dim=args.dim,
                             qat=args.qat or None, sparsity=args.sparsity or None, pruneFrom=args.prune_from or None, prune=args.prune or None,
                             plan=plan_used, qbytes=qbytes, **aux_meta)
             json.dump(meta_out, open(os.path.join(caps, tag + '.meta.json'), 'w'))

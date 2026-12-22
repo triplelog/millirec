@@ -21,9 +21,9 @@ export async function loadOption(name, { assetBase = HERE } = {}) {
 export async function withOption(opts) {
   if (typeof opts === 'string') opts = { option: opts }   // create('fast')
   opts = opts || {}
-  if (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') {
-    throw new Error('millirec: char-cnn needs a browser (fetch, and a canvas or OffscreenCanvas); importing is SSR-safe but call create() on the client')
-  }
+  // no canvas needed: strokes are rasterised in software (cnnjs.strokePlane). Model files come by fetch, so
+  // outside a browser the assets need an http(s) assetBase (nodeFileUrl says so for a file: one).
+  if (typeof fetch === 'undefined') throw new Error('millirec: char-cnn needs fetch to load its model files')
   const assetBase = assetBaseOf(opts.assetBase || HERE)
   const preset = opts.stages ? {} : await loadOption(opts.option || 'accurate', { assetBase })
   return { ...preset, ...opts, assetBase }

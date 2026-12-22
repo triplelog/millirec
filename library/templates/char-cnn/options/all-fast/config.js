@@ -1,12 +1,12 @@
 // all-fast: digits, capitals and lowercase letters, the fast pair of networks
-// 72.63% top-1 on strangers' letters and digits (EMNIST, 18,600 test images) (94.2% the likeliest of its own kind — digit, capital or lowercase), 20.01% escalated; 74.52% of the project's own writer's held-out drawings
+// 75.89% top-1 on strangers' letters and digits written with a pen (UJI, 20 writers, 2,480 drawings) (93.47% the likeliest of its own kind — digit, capital or lowercase); 72.37% on scanned ones (EMNIST, 18,600 test images) (94.73% the likeliest of its own kind — digit, capital or lowercase)
 window.MILLIREC_CNN = {
   "classes": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
   "stages": [
     {
       "model": "all-tiny.bin",
       "head": "all-tiny.head.bin",
-      "theta": 0.155
+      "theta": 0.392
     },
     {
       "model": "all-base-p25.bin",

@@ -24,7 +24,7 @@
 // own word list.
 
 import ShapeID from 'millirec-glue'
-import { createMatcher, buildLexicon, splitWords, alphabetOf, setNameOf, OverlapRecognizer, DEFAULTS, LETTERS, SETS, SET_NAMES } from '../../core/overlap/overlap.js'
+import { createMatcher, buildLexicon, splitWords, alphabetOf, setNameOf, foldWord, OverlapRecognizer, DEFAULTS, LETTERS, SETS, SET_NAMES } from '../../core/overlap/overlap.js'
 
 export const VERSION = '1.0.0'
 
@@ -111,7 +111,8 @@ const CSS = `
 * { box-sizing: border-box; }
 .mo { display: flex; flex-direction: column; gap: 8px; color: var(--_ink); }
 .mo.row { flex-direction: row; align-items: flex-start; flex-wrap: wrap; }
-.mo.row .side { flex: 1 1 200px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mo.row .side { flex: 1 1 200px; }
 .box { display: block; border: 1.5px dashed var(--_line); border-radius: var(--_radius); background: var(--_bg); touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .box.busy { opacity: .5; cursor: progress; }
 .text { min-height: 1.5em; font-size: 20px; font-weight: 600; letter-spacing: .04em; word-break: break-word; }
@@ -286,34 +287,44 @@ export class OverlapWidget {
 
   _bindPointer() {
     const box = this.box, S = this.size
-    const pos = (e) => { const r = box.getBoundingClientRect(); return { x: (e.clientX - r.left) * S / r.width, y: (e.clientY - r.top) * S / r.height } }
+    // the rect is read ONCE per stroke, at pointerdown: getBoundingClientRect forces a layout, and per
+    // coalesced sample at stylus rate that is the iPadOS frame-killer wordgpu/pensurface.mjs found
+    let rect = null
+    const pos = (e) => { const r = rect || (rect = box.getBoundingClientRect()); return { x: (e.clientX - r.left) * S / r.width, y: (e.clientY - r.top) * S / r.height } }
     box.addEventListener('pointerdown', (e) => {
       if (e.button > 0 || !this.rec) return
-      if (this.activeId !== null && this.activeId !== e.pointerId) {
+      if (this.activeId !== null) {
         // a finger or palm beside a drawing PEN is ignored; anything else means the last
-        // pointer's up never arrived (capture lost, an odd browser): finish its stroke and
-        // let this one draw, instead of locking the box against everything but a pen
-        if (this.activeType === 'pen' && e.pointerType !== 'pen') return
+        // stroke's up never arrived (a quick next stroke, the mouse — whose id is always the
+        // same —, capture lost, an odd browser): finish its stroke and let this one draw,
+        // instead of locking the box or dropping the open stroke
+        if (this.activeType === 'pen' && e.pointerType !== 'pen' && e.pointerId !== this.activeId) return
         end({ pointerId: this.activeId }, false)
       }
       e.preventDefault()
+      rect = box.getBoundingClientRect()
       this.activeId = e.pointerId; this.activeType = e.pointerType
       try { box.setPointerCapture(e.pointerId) } catch { /* synthetic pointer */ }
       clearTimeout(this.idleTimer)
       this.cur = [pos(e)]; this.curT0 = performance.now()
+      this.curInk = this._colors().ink   // read once per stroke: getComputedStyle per move is a style recalc each time
       this._repaint()
     }, { passive: false })
     box.addEventListener('pointermove', (e) => {
       if (this.activeId !== e.pointerId || !this.cur) return
       e.preventDefault()
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null
+      const from = this.cur.length - 1
       for (const ev of (evs && evs.length ? evs : [e])) this.cur.push(pos(ev))
-      this._repaint()
+      // only the NEW piece is painted (a full repaint per move made iPadOS drop the next stroke on the
+      // writing page, wordgpu/pensurface.mjs); a fade still animating repaints everything itself
+      if (this.fading.length) this._repaint()
+      else paintStroke(this.ctx, this.cur.slice(from), this.curInk, 3, 1)
     }, { passive: false })
     const end = (e, cancelled = false) => {
       if (this.activeId !== e.pointerId) return
       try { box.releasePointerCapture(e.pointerId) } catch { /* not captured */ }
-      this.activeId = null; this.activeType = null
+      this.activeId = null; this.activeType = null; rect = null
       if (!this.cur) return
       let st = this.cur; this.cur = null
       // a CANCELLED single point (a palm the OS took back, a gesture claiming the pointer) is not a dot
@@ -322,9 +333,10 @@ export class OverlapWidget {
       this._apply(this.rec.addStroke(st, { t0: this.curT0, t1: performance.now() }), 'stroke')
       this._armIdle()
     }
-    box.addEventListener('pointerup', (e) => end(e, false))
-    box.addEventListener('pointercancel', (e) => end(e, true))
-    box.addEventListener('lostpointercapture', (e) => end(e, true))   // after a pointerup this is a no-op (activeId is cleared)
+    box.addEventListener('pointerup', (e) => { if (e.pointerId === this.activeId) e.preventDefault(); end(e, false) }, { passive: false })
+    box.addEventListener('pointercancel', (e) => end(e, true), { passive: false })
+    // after a pointerup this is a no-op (activeId is cleared); a capture handed straight back is not a loss
+    box.addEventListener('lostpointercapture', (e) => { if (!box.hasPointerCapture || !box.hasPointerCapture(e.pointerId)) end(e, true) })
     for (const ev of ['touchstart', 'touchmove']) box.addEventListener(ev, (e) => e.preventDefault(), { passive: false })
     box.addEventListener('contextmenu', (e) => e.preventDefault())
   }
@@ -407,7 +419,7 @@ export class OverlapWidget {
   selectWord(word, { finish = true } = {}) {
     if (!this.rec) return
     const st = this.rec.selectWord(word, { finish })
-    this._emit('select', { word: String(word).toUpperCase(), finish })
+    this._emit('select', { word: foldWord(word, this.rec.A, this.rec.idx) || String(word), finish })   // as the box spells it: capitals only in a capitals box
     this._apply(st, finish ? 'word' : 'change')
   }
   undo() { if (this.rec) this._apply(this.rec.undo(), 'change') }

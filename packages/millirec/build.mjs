@@ -9,7 +9,10 @@
 // in the templates are byte-identical to an esbuild of the same source.
 //
 // dist/
-//   char-lite/  index.js (ESM)  millirec-char-lite.min.js (script tag)
+//   index.js    createRecognizer() + chooseEngine() (src/root.js, copied), re-exporting char-lite and attachPad
+//   pad/        index.js: attachPad for any recognizer
+//   code/       index.js (ESM: the handwritten code box + code helpers)  millirec-code.min.js (script tag)
+//   char-lite/  index.js  core.js (ESM, core without the pad)  millirec-char-lite.min.js (script tag)
 //               worker-stroke.js  millirec.wasm  sets/<name>.{json,js}  sets.json
 //   char-cnn/   index.js  core.js (ESM)  millirec-char-cnn{,-core}.min.js
 //               model files + kernels  options/<name>.{json,js}
@@ -53,6 +56,7 @@ const LITE = path.join(DIST, 'char-lite')
 fs.mkdirSync(path.join(LITE, 'sets'), { recursive: true })
 esbuild(path.join(HERE, 'src/char-lite.js'), path.join(LITE, 'index.js'), 'esm', 'es2022')
 esbuild(path.join(ROOT, 'library/src/char-lite.js'), path.join(LITE, 'millirec-char-lite.min.js'), 'iife', 'es2022')
+esbuild(path.join(HERE, 'src/char-lite-core.js'), path.join(LITE, 'core.js'), 'esm', 'es2022')
 for (const f of ['worker-stroke.js', 'millirec.wasm']) copy(path.join(TPL, 'char-lite', f), path.join(LITE, f))
 copy(path.join(TPL, 'char-lite/sets/sets.json'), path.join(LITE, 'sets.json'))
 const sets = fs.readdirSync(path.join(TPL, 'char-lite/sets'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()
@@ -64,10 +68,10 @@ for (const s of sets) {
   copy(path.join(dir, 'training.js'), path.join(LITE, 'sets', s + '.js'))
 }
 // the sets the ESM loader knows by name — kept in step with what shipped
-const liteSrc = fs.readFileSync(path.join(HERE, 'src/char-lite.js'), 'utf8')
+const liteSrc = fs.readFileSync(path.join(HERE, 'src/sets.js'), 'utf8')
 const named = liteSrc.match(/export const SETS = (\[[^\]]*\])/)
 if (!named || JSON.stringify(JSON.parse(named[1].replace(/'/g, '"'))) !== JSON.stringify(sets)) {
-  throw new Error(`src/char-lite.js SETS must list exactly the shipped sets: ${JSON.stringify(sets)}`)
+  throw new Error(`src/sets.js SETS must list exactly the shipped sets: ${JSON.stringify(sets)}`)
 }
 
 // ---- char-cnn --------------------------------------------------------------
@@ -115,8 +119,25 @@ execFileSync(ESBUILD, [
 ], { stdio: 'inherit' })
 for (const f of fs.readdirSync(path.join(TPL, 'overlap'))) if (/^(training\.\w+|words)\.json$|\.wasm$/.test(f)) copy(path.join(TPL, 'overlap', f), path.join(OVERLAP, f))
 
+// ---- the handwritten code box ---------------------------------------------------
+// ESM (millirec/code: the box + the code helpers, Node-safe until a box is mounted) and a script tag that mounts
+// every [data-millirec-code]; both load the overlap widget from ../overlap/ beside them
+const CODE = path.join(DIST, 'code')
+esbuild(path.join(HERE, 'src/code.js'), path.join(CODE, 'index.js'), 'esm', 'es2020')
+esbuild(path.join(ROOT, 'library/src/code-tag.js'), path.join(CODE, 'millirec-code.min.js'), 'iife', 'es2020')
+
+// ---- the pad on its own, and the front door ------------------------------------
+esbuild(path.join(HERE, 'src/pad.js'), path.join(DIST, 'pad/index.js'), 'esm', 'es2020')
+// dist/index.js is src/root.js as written: its imports are the entries above, and char-cnn is
+// imported lazily, so bundling it would pull both engines into one file
+copy(path.join(HERE, 'src/root.js'), path.join(DIST, 'index.js'))
+
 // ---- types -------------------------------------------------------------------
 copy(path.join(HERE, 'types/char-lite.d.ts'), path.join(LITE, 'index.d.ts'))
+copy(path.join(HERE, 'types/char-lite-core.d.ts'), path.join(LITE, 'core.d.ts'))
+copy(path.join(HERE, 'types/pad.d.ts'), path.join(DIST, 'pad/index.d.ts'))
+copy(path.join(HERE, 'types/code.d.ts'), path.join(CODE, 'index.d.ts'))
+copy(path.join(HERE, 'types/index.d.ts'), path.join(DIST, 'index.d.ts'))
 copy(path.join(HERE, 'types/char-cnn.d.ts'), path.join(CNN, 'index.d.ts'))
 copy(path.join(HERE, 'types/char-cnn-core.d.ts'), path.join(CNN, 'core.d.ts'))
 copy(path.join(HERE, 'types/overlap.d.ts'), path.join(OVERLAP, 'index.d.ts'))
